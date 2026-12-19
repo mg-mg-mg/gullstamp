@@ -21,15 +21,19 @@ export function parseShot(search) {
 
 // Recorded controls use sortie ticks with an exclusive end tick.
 const takeoff = [['throttleUp', 0, 120], ['gear', 549]];
-const firstPost = [...takeoff, ['pitchUp', 499, 985], ['throttleDown', 985, 1005]];
+const firstPost = [
+  ...takeoff, ['pitchUp', 499, 985], ['throttleDown', 985, 1005], ['bankLeft', 1150, 1191],
+];
 const tapes = {
   cover: firstPost,
   drop: [
-    ...takeoff, ['throttleDown', 549, 609], ['pitchUp', 499, 941], ['bankRight', 650, 677],
+    ...takeoff, ['throttleDown', 549, 636], ['pitchUp', 499, 838],
+    ['bankRight', 850, 882], ['bankRight', 2113, 2156],
   ],
   landing: [
-    ...firstPost, ['throttleDown', 2835, 2875], ['gear', 2835],
-    ['pitchDown', 3723, 5070], ['brake', 5060, Infinity],
+    ...firstPost, ['bankRight', 1748, 1858], ['bankLeft', 2330, 2472],
+    ['throttleDown', 2835, 2875], ['gear', 2835], ['bankRight', 2890, 3000],
+    ['bankLeft', 3535, 3578], ['pitchDown', 3723, 5070], ['brake', 5060, Infinity],
   ],
 };
 
@@ -55,11 +59,12 @@ export function prepareShot(shot, seed = DEFAULT_SEED) {
           return s.scene === 'title' && mission.id === sortie;
         case 'cover':
           return s.scene === 'flight' && mission.rings === 1 && plane.x >= 955 && plane.x <= 957
-            && Math.abs(plane.y - 78) <= 2 && Math.abs(plane.z) <= 3 && Math.abs(plane.speed - 60) <= 3;
+            && Math.abs(plane.y - 78) <= 2 && Math.abs(plane.speed - 60) <= 3
+            && Math.abs(plane.z - 26) <= 4 && Math.abs(plane.heading - 84) <= 2;
         case 'drop':
-          return s.scene === 'flight' && mission.drops === 0 && s.dropCue?.ready
-            && Math.abs(Math.hypot(mission.target.x - plane.x, mission.target.z - plane.z) - 135) <= 1
-            && Math.abs(plane.y - 57) <= 2 && Math.abs(plane.speed - 45) <= 2;
+          return s.scene === 'flight' && mission.id === sortie && mission.drops === 0
+            && mission.target?.kind === 'drop' && mission.target.number === 1
+            && plane.tick >= 2179 && s.dropCue?.ready;
         case 'landing':
           return s.scene === 'touchdown' && s.outcome?.success && mission.contact.strip === 'B'
             && mission.contact.direction === '09' && mission.rings === 5 && plane.speed <= 1

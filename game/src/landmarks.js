@@ -263,7 +263,7 @@ export function drawRunway(ctx, camera, strip) {
   ctx.restore();
 }
 
-function edgeArrow(ctx, camera, target, point) {
+export function edgeArrow(ctx, camera, target, point) {
   if (point && point.x >= view[0] && point.x <= view[2]
       && point.y >= view[1] && point.y <= view[1] + view[3]) return;
   const local = toCamera(camera, target);
@@ -375,10 +375,7 @@ function deliveryPanel(ctx, camera, target, active) {
 }
 
 export function drawBeacon(ctx, camera, target) {
-  if (!target) return;
   ctx.save();
-  if (target.kind !== 'strip') deliveryPanel(ctx, camera, target.panel ?? target, true);
-  const marker = target.panel ?? target;
-  edgeArrow(ctx, camera, marker, project(camera, marker));
+  deliveryPanel(ctx, camera, target, true);
   ctx.restore();
 }

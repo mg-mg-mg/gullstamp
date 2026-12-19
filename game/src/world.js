@@ -32,9 +32,9 @@ export const VILLAGES = [
 
 export const RINGS = [
   [650, 78, 0],
-  [1280, 78, -22],
-  [1870, 82, 27],
-  [2420, 78, -24],
+  [1280, 78, 54],
+  [1870, 82, -40],
+  [2420, 78, 52],
   [2900, 76, 0],
 ].map(([x, y, z], index) => ({ x, y, z, index, number: index + 1, radius: LIMITS.ringRadius }));
 

@@ -7,12 +7,19 @@ import { drawBeacon, drawRing, drawRunway, drawVillages } from './landmarks.js';
 import { drawSky, drawTerrain } from './terrain.js';
 import { STRIPS, ringAt } from './world.js';
 
-function text(ctx, value, x, y, size, color = COLORS.ivory) {
+function text(ctx, value, x, y, size, color = COLORS.ivory, maxWidth) {
   ctx.fillStyle = color;
   ctx.font = `700 ${size}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(value, x, y);
+  if (maxWidth === undefined) ctx.fillText(value, x, y);
+  else ctx.fillText(value, x, y, maxWidth);
+}
+
+export function centerlineFeedback(lateral) {
+  const offset = Math.abs(lateral);
+  const linedUp = offset <= LIMITS.centerlineTolerance;
+  return [linedUp ? 'ON CENTERLINE' : `${Math.round(offset)} m ${lateral > 0 ? 'N' : 'S'} OF STRIP`, linedUp];
 }
 
 function approach(ctx, s) {
@@ -21,9 +28,6 @@ function approach(ctx, s) {
   const speed = Math.round(plane.speed * KNOTS_PER_MPS);
   const sink = Math.max(0, -plane.vs);
   const error = Math.abs(headingDelta(plane.heading, target.heading));
-  const lateral = Math.round(plane.z - target.z);
-  const linedUp = Math.abs(lateral) <= target.strip.width / 2;
-  const mode = linedUp ? 'ON CENTERLINE' : `${Math.abs(lateral)} m ${lateral > 0 ? 'N' : 'S'} OF STRIP`;
   ctx.fillStyle = '#102634F2';
   ctx.fillRect(1016, 248, 244, 176);
   text(ctx, `APPROACH ${target.id}`, 1138, 270, 20, '#91E5D5');
@@ -31,11 +35,11 @@ function approach(ctx, s) {
     [`${speed} kt · ${sink.toFixed(1)} m/s sink`,
       plane.speed >= minLandingSpeed && plane.speed <= maxLandingSpeed && sink <= maxLandingSink],
     [`Gear ${plane.gear ? 'down' : 'up · press G'}`, plane.gear],
-    [mode, linedUp],
+    centerlineFeedback(plane.z - target.z),
     [`${Math.round(error)}° heading · ${Math.round(Math.abs(plane.bank))}° bank`,
       error <= maxLandingHeadingError && Math.abs(plane.bank) <= maxLandingBank],
   ];
-  lines.forEach(([line, good], i) => text(ctx, line, 1138, 304 + i * 31, 18, good ? COLORS.ivory : '#FFC56A'));
+  lines.forEach(([line, good], i) => text(ctx, line, 1138, 304 + i * 31, 18, good ? COLORS.ivory : '#FFC56A', 220));
 }
 
 function banner(ctx, title, detail, color) {

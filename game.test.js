@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chaseCamera, clipNear, project } from './game/src/camera.js';
-import { DEG, STEP, headingDelta } from './game/src/config.js';
+import { DEG, LIMITS, STEP, headingDelta } from './game/src/config.js';
 import { CALM, createAircraft, stepFlight } from './game/src/flight.js';
 import {
   SORTIES, advanceMission, crossRing, judgeLanding, predictDrop, scoreSortie,
 } from './game/src/mission.js';
 import { createRng } from './game/src/rng.js';
+import { centerlineFeedback } from './game/src/scene-flight.js';
 import { prepareShot } from './game/src/shots.js';
-import { createState, stepGame, telemetry } from './game/src/state.js';
-import { DROP_PANELS, STRIPS, flockAt, heightAt, ringAt, windAt } from './game/src/world.js';
+import { createState, replayShot, stepGame, telemetry } from './game/src/state.js';
+import { DROP_PANELS, RINGS, STRIPS, flockAt, heightAt, ringAt, windAt } from './game/src/world.js';
 
 function near(actual, expected, tolerance = 1e-9) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} should be within ${tolerance} of ${expected}`);
@@ -149,14 +150,18 @@ test('bird strikes deduct damage once per flock and allow 1.5 seconds of grace',
   assert.equal(atExpiry.integrity, 50);
 });
 
-test('a forward ring crossing includes 46 metres and rejects outside and reverse passes', () => {
+test('a forward ring crossing includes the gate edge and rejects outside and reverse passes', () => {
   const ring = { x: 650, y: 78, z: 0 };
-  const before = { x: 649, y: 124, z: 0 };
+  const before = { x: 649, y: ring.y + LIMITS.ringRadius, z: 0 };
   const after = { ...before, x: 650 };
   const edge = crossRing(before, after, ring);
-  assert.equal(edge.error, 46);
+  assert.equal(edge.error, LIMITS.ringRadius);
   assert.equal(edge.hit, true);
-  assert.equal(crossRing({ ...before, y: 124.01 }, { ...after, y: 124.01 }, ring).hit, false);
+  assert.equal(edge.centered, false);
+  const outsideY = before.y + 0.01;
+  assert.equal(crossRing({ ...before, y: outsideY }, { ...after, y: outsideY }, ring).hit, false);
+  const centerEdgeY = ring.y + LIMITS.ringCenterRadius;
+  assert.equal(crossRing({ ...before, y: centerEdgeY }, { ...after, y: centerEdgeY }, ring).centered, true);
   assert.equal(crossRing(after, before, ring), null);
   assert.equal(crossRing(after, { ...after, x: 651 }, ring), null);
 });
@@ -165,14 +170,25 @@ test('ring crossing interpolates time and position against the moving centre', (
   const phase = 0;
   const ring = ringAt(0, 0, phase);
   const centre = ringAt(0, 1, phase);
+  const edgeY = centre.y + LIMITS.ringRadius;
   const crossing = crossRing(
-    { x: ring.x - 2, y: centre.y + 44, z: centre.z - 1, t: 0 },
-    { x: ring.x + 2, y: centre.y + 48, z: centre.z + 1, t: 2 },
+    { x: ring.x - 2, y: edgeY - 2, z: centre.z - 1, t: 0 },
+    { x: ring.x + 2, y: edgeY + 2, z: centre.z + 1, t: 2 },
     ring,
   );
   assert.equal(crossing.t, 1);
-  assert.equal(crossing.error, 46);
+  assert.equal(crossing.error, LIMITS.ringRadius);
   assert.equal(crossing.hit, true);
+});
+
+test('straight east along the runway centreline misses rings 2, 3 and 4 even at their closest sway', () => {
+  const missed = RINGS.filter(ring => {
+    const phase = -ring.number - Math.sign(ring.z) * Math.PI / 2;
+    const before = { x: ring.x - 1, y: ring.y, z: 0, t: -STEP, phase };
+    const after = { ...before, x: ring.x, t: 0 };
+    return !crossRing(before, after, ring).hit;
+  });
+  assert.deepEqual(missed.map(ring => ring.number), [2, 3, 4]);
 });
 
 test('the mission advances the active ring only once', () => {
@@ -227,6 +243,14 @@ test('pressing Space during a pending drop keeps the first bag in flight', () =>
 });
 
 const safeContact = { x: STRIPS[0].x, y: 12, z: 0, speed: 40, vs: -2, bank: 0, heading: 90, gear: 1 };
+
+test('approach centreline feedback uses the unrounded lateral offset at the tolerance', () => {
+  const { centerlineTolerance } = LIMITS;
+  assert.deepEqual(centerlineFeedback(centerlineTolerance), ['ON CENTERLINE', true]);
+  assert.deepEqual(centerlineFeedback(-centerlineTolerance), ['ON CENTERLINE', true]);
+  assert.deepEqual(centerlineFeedback(centerlineTolerance + 0.01), ['5 m N OF STRIP', false]);
+  assert.deepEqual(centerlineFeedback(-centerlineTolerance - 0.01), ['5 m S OF STRIP', false]);
+});
 
 for (const [label, field, boundary, outside, reason] of [
   ['minimum speed', 'speed', 30, 29.99, 'SPEED'],
@@ -386,6 +410,26 @@ test('replaying the same input reaches the same final telemetry', () => {
   assert.equal(state.mission.rings, 5);
   assert.deepEqual(telemetry(inputs.reduce((s, input) => stepGame(s, input), createState(tape.seed))),
     telemetry(state));
+});
+
+test('the landing replay banks through rings 2–4 and stops at B09 with a good grade', () => {
+  const tape = prepareShot('landing', 19);
+  const banks = [];
+  const state = replayShot({
+    ...tape,
+    input(s) {
+      if (s.events.some(event => event.type === 'ring')) banks.push(Math.abs(s.plane.bank));
+      return tape.input(s);
+    },
+  });
+  assert.equal(banks.length, 5);
+  assert.ok(banks.slice(1, 4).every(bank => bank > 20), `Ring banks: ${banks.join(', ')}`);
+  assert.equal(state.outcome.success, true);
+  assert.match(state.outcome.grade, /^[AS]$/);
+  assert.equal(state.mission.contact.strip + state.mission.contact.direction, 'B09');
+  assert.equal(state.mission.stops, 1);
+  assert.ok(state.plane.speed <= LIMITS.stopSpeed);
+  assert.ok(state.delayTicks * STEP >= 0.2);
 });
 
 test('pause discards elapsed time and controls until the next active tick', () => {

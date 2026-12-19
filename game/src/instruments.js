@@ -1,6 +1,6 @@
 import { COLORS, DEG, LAYOUT, LIMITS, clamp, headingDelta, wrapHeading } from './config.js';
 import { clipNear, project, projectCameraPoint, toCamera } from './camera.js';
-import { drawBeacon, drawRing } from './landmarks.js';
+import { drawRing, edgeArrow } from './landmarks.js';
 import { SORTIES } from './mission.js';
 import { telemetry } from './state.js';
 import { ringAt } from './world.js';
@@ -105,8 +105,7 @@ function advisory(s, kt) {
   if (s.gearWarning) return ['GEAR · G TO EXTEND', true];
   if (plane.integrity <= LIMITS.smokeIntegrity) return ['ENGINE DAMAGE · LAND AS SOON AS POSSIBLE', true];
   if (fuelPercent(s) <= 15 && !plane.rollout) return ['LOW FUEL', true];
-  if (s.mission.waiting) return ['WHEELS DOWN · ENTER FOR NEXT LEG', false];
-  if (plane.rollout) return [plane.speed > LIMITS.stopSpeed ? 'WHEELS DOWN · HOLD B TO BRAKE' : 'WHEELS DOWN', false];
+  if (scene === 'touchdown') return null;
   if (plane.grounded && kt >= 56) return ['↑ · RAISE THE NOSE', false];
   if (scene === 'landing') return ['LANDING · 58–95 KT · SINK ≤ 4.5 M/S', false];
   if (s.dropCue?.reason) return [s.dropCue.reason, false];
@@ -355,10 +354,11 @@ export function drawTargetCue(ctx, camera, s) {
   if (target.kind === 'ring') {
     drawRing(ctx, camera, ringAt(target.index, s.plane.t, s.phase));
   } else {
-    drawBeacon(ctx, camera, target);
+    const point = project(camera, target);
+    edgeArrow(ctx, camera, target, point);
     if (target.kind === 'strip') runwayCue(ctx, camera, target);
     if (target.kind === 'drop' && s.dropCue?.ready) {
-      dropPrompt(ctx, project(camera, target), project(camera, s.dropCue.impact));
+      dropPrompt(ctx, point, project(camera, s.dropCue.impact));
     }
   }
   ctx.restore();
